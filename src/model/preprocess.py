@@ -21,27 +21,15 @@ def remove_fraud_outliers(X: pd.DataFrame, y: pd.Series,
 
 def build_preprocessing_pipeline(classifier=None, sampler=None) -> Pipeline:
     """
-    Returns a composable sklearn / imblearn pipeline.
+    Returns a preprocessing pipeline
 
     Parameters
-    ----------
-    classifier : estimator, optional
-        Any sklearn-compatible classifier. If None, returns a transform-only pipeline.
-    sampler : imblearn sampler, optional
-        E.g. SMOTE() or NearMiss(). Inserted between scaler and classifier.
-        Requires classifier to also be provided.
+        classifier : estimator, optional
+            Any sklearn-compatible classifier. If None, returns a transform-only pipeline.
+        sampler : imblearn sampler, optional
+            E.g. SMOTE() or NearMiss(). Inserted between scaler and classifier.
+            Requires classifier to also be provided.
 
-    Examples
-    --------
-    # Transform only
-    prep = build_preprocessing_pipeline()
-    X_transformed = prep.fit_transform(X_train, y_train)
-
-    # Scaler + classifier
-    pipe = build_preprocessing_pipeline(LogisticRegression())
-
-    # Scaler + sampler + classifier  (uses imblearn Pipeline automatically)
-    pipe = build_preprocessing_pipeline(LogisticRegression(), sampler=SMOTE())
     """
     steps = [("scaler", RobustScaler())]
 

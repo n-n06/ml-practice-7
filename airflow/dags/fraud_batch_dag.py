@@ -33,7 +33,8 @@ def seed_raw_data(**context):
     """Load test.csv into raw_data - only if raw_data is empty."""
     hook = PostgresHook(postgres_conn_id=POSTGRES_CONN_ID)
     count = hook.get_first("SELECT COUNT(*) FROM raw_data")[0]
-
+    
+    # check for existing rows
     if count > 0:
         log.info("raw_data already has %d rows — skipping seed.", count)
         return {"seeded": False, "existing_rows": count}
@@ -44,6 +45,7 @@ def seed_raw_data(**context):
             "Has the trainer service completed successfully?"
         )
 
+    # ingest all data from csv to the table
     df = pd.read_csv(TEST_CSV_PATH)
     df.columns = [c.lower() for c in df.columns]  # normalize col names to match db
 
@@ -87,7 +89,8 @@ def predict_and_write(**context):
     if df.empty:
         log.info("No unscored rows in input_data.")
         return {"predicted": 0}
-
+    
+    # load model from mlflow
     log.info("Loading model %s@%s from MLflow...", MODEL_NAME, MODEL_ALIAS)
     mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
     client = MlflowClient()
@@ -95,13 +98,13 @@ def predict_and_write(**context):
     model_uri = f"models:/{MODEL_NAME}@{MODEL_ALIAS}"
     model = mlflow.sklearn.load_model(model_uri)
 
-    # Get threshold from the run params
+    # get threshold from the run params
     mv = client.get_model_version_by_alias(MODEL_NAME, MODEL_ALIAS)
     run = client.get_run(mv.run_id)
     threshold = float(run.data.params["threshold"])
     log.info("Using threshold=%.4f from run %s", threshold, mv.run_id)
 
-    # prepare features matching the model's expected schema 
+    # prepare features matching the schema 
     X = pd.DataFrame(
         {new: df[old] for old, new in zip(FEATURE_COLS, MODEL_FEATURE_COLS)}
     )
@@ -138,7 +141,7 @@ def predict_and_write(**context):
 
 
 default_args = {
-    "owner": "ml-team",
+    "owner": "n_n",
     "retries": 1,
     "retry_delay": timedelta(minutes=1),
 }
@@ -153,12 +156,12 @@ with DAG(
     dag_id="fraud_batch_prediction",
     description="Seed raw data, release batches, run predictions, store results.",
     default_args=default_args,
-    start_date=datetime(2024, 1, 1),
+    start_date=datetime(2026, 1, 1),
     schedule="*/5 * * * *",
-    catchup=False,
+    catchup=False, 
     template_searchpath="/opt/airflow/sql",   #sql files
     tags=["ml", "fraud", "batch"],
-    max_active_runs=1,
+    max_active_runs=1
 ) as dag:
 
     create_raw_table = PostgresOperator(

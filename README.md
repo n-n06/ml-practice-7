@@ -2,7 +2,7 @@
 
 An end-to-end ML batch prediction pipeline for credit card fraud detection, orchestrated with **Apache Airflow**, backed by **PostgreSQL** and versioned with **MLflow**.
 
-The pipeline trains an XGBoost fraud classifier, registers it to the MLflow Model Registry, and periodically scores batches of incoming transactions — simulating a real-world production ML system.
+The pipeline trains an XGBoost fraud classifier, registers it to the MLflow Model Registry and periodically scores batches of incoming transactions like a real-world production ML system.
 
 ---
 
@@ -78,7 +78,7 @@ The pipeline trains an XGBoost fraud classifier, registers it to the MLflow Mode
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
 ### Prerequisites
 - [Docker](https://docs.docker.com/get-docker/) + Docker Compose
@@ -88,12 +88,11 @@ The pipeline trains an XGBoost fraud classifier, registers it to the MLflow Mode
 
 ```bash
 # 1. Clone
-git clone <your-repo-url>
-cd <repo-name>
+git clone https://github.com/n-n06/ml-practice-7
+cd ml-practice-7
 
 # 2. Configure environment
 cp .env.example .env
-# → edit .env if you want to change ports or credentials
 
 # 3. Prepare folders (avoids permission issues)
 mkdir -p mlruns airflow/logs
@@ -125,7 +124,7 @@ The **`fraud_batch_prediction`** DAG will trigger automatically every 5 minutes,
 ### Dataset
 The **[Credit Card Fraud Detection](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud)** dataset from UCI/ULB — 284,807 transactions with only **492 fraud cases** (~0.17% positive class).
 
-Features are PCA-transformed (`V1`–`V28`) plus `Amount`. The original `Time` column is dropped.
+Features are PCA-transformed (`V1`–`V28`) plus `Amount`. The original `Time` column is dropped to avoid data leakage.
 
 ### Model
 - **Algorithm:** XGBoost with `scale_pos_weight` for class balance
@@ -152,7 +151,7 @@ Training logic is decorated with `@mlflow_run` (in `src/model/mlflow_utils.py`).
 - Registering the model
 - Promoting the new version to the `@production` alias
 
-The API loads the model by alias — so retraining + re-registering auto-promotes the new model without code changes.
+The API loads the model by alias, so retraining + re-registering auto-promotes the new model without code changes.
 
 ---
 
@@ -163,7 +162,7 @@ The API loads the model by alias — so retraining + re-registering auto-promote
 Runs every 5 minutes:
 
 1. **`create_raw_table` / `create_input_table` / `create_predictions_table`**  
-   Idempotent DDL (`CREATE TABLE IF NOT EXISTS`) — runs cheaply on every schedule.
+   Idempotent DDL (`CREATE TABLE IF NOT EXISTS`).
 
 2. **`seed_raw_data`**  
    On the first run, loads `test.csv` (~57k rows) from a shared volume into `raw_data`. Subsequent runs are a no-op.
@@ -177,16 +176,10 @@ Runs every 5 minutes:
    - Queries rows in `input_data` without predictions (via LEFT JOIN)
    - Runs inference and writes results to the `predictions` table
 
-### Why This Design?
-
-- **Simulates production:** the model scores *unseen* data (test set), not training data
-- **Incremental release:** demonstrates a realistic pipeline that keeps processing work over time
-- **Idempotent:** tasks can be re-run without duplicating rows (flag-based tracking + LEFT JOIN deduping)
-- **Decoupled:** trainer and predictor communicate only via MLflow Registry + shared CSV — a realistic MLOps pattern
 
 ---
 
-## 🔍 Inspecting Results
+##Inspecting Results
 
 ```bash
 # Count progress
@@ -211,7 +204,7 @@ docker compose exec postgres psql -U pipeline -d pipeline -c "
 
 ---
 
-## ⚙️ Configuration
+## Configuration
 
 ### Environment Variables (`.env`)
 
