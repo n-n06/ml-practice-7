@@ -1,0 +1,6 @@
+apache-airflow-providers-postgres
+pandas
+scikit-learn
+xgboost
+mlflow-skinny==2.17.2
+psycopg2-binary

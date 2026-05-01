@@ -1,0 +1,152 @@
+x-airflow-common: &airflow-common
+  build:
+    context: ./airflow
+    dockerfile: Dockerfile
+  environment:
+    &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/airflow
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "true"
+    AIRFLOW_CONN_PIPELINE_POSTGRES: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    MLFLOW_TRACKING_URI: http://mlflow:5000
+    TEST_SET_PATH: /shared/test.csv
+    BATCH_SIZE: "500"
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags
+    - ./airflow/sql:/opt/airflow/sql
+    - ./airflow/logs:/opt/airflow/logs
+    - shared_data:/shared
+    - ./mlruns:/mlruns
+  user: "${AIRFLOW_UID:-50000}:0"
+
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: postgres
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+
+  mlflow:
+    user: "${AIRFLOW_UID:-50000}:0" 
+    image: ghcr.io/mlflow/mlflow:latest
+    container_name: mlflow
+    ports:
+      - "${MLFLOW_PORT}:5000"
+    environment:
+      MLFLOW_SERVER_ALLOWED_HOSTS: "*"
+    volumes:
+      - ./mlruns:/mlruns
+    command: >
+      bash -c "pip install psycopg2-binary &&
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${MLFLOW_DB}
+      --default-artifact-root file:///mlruns"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+
+  fix-permissions:
+    image: alpine
+    command: sh -c "chown -R 50000:0 /shared /mlruns && chmod -R 775 /shared /mlruns"
+    volumes:
+      - shared_data:/shared
+      - ./mlruns:/mlruns
+    user: "0:0"  
+
+  trainer:
+    build: .
+    command: uv run python -m src.model.train
+    user: "${AIRFLOW_UID:-50000}:0" 
+    volumes:
+      - ./mlruns:/mlruns
+      - shared_data:/shared
+    environment:
+      - MLFLOW_TRACKING_URI=${MLFLOW_TRACKING_URI}
+      - TEST_SET_PATH=${TEST_SET_PATH}
+      - UV_CACHE_DIR=/tmp/uv-cache
+      - UV_PROJECT_ENVIRONMENT=/tmp/.venv
+      - HOME=/tmp
+    depends_on:
+      mlflow:
+        condition: service_healthy
+      fix-permissions:
+        condition: service_completed_successfully
+
+
+  airflow-init:
+    <<: *airflow-common
+    depends_on:
+      postgres:
+        condition: service_healthy
+      trainer:
+        condition: service_completed_successfully
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        airflow db migrate && \
+        airflow users create \
+          --username "${AIRFLOW_USER}" \
+          --password "${AIRFLOW_PASSWORD}" \
+          --firstname Admin \
+          --lastname User \
+          --role Admin \
+          --email admin@example.com || true
+
+
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: airflow-webserver
+    command: webserver
+    ports:
+      - "${AIRFLOW_PORT}:8080"
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+
+
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: airflow-scheduler
+    command: scheduler
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    restart: always
+
+
+volumes:
+  postgres_data:
+  shared_data:
